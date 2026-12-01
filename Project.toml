@@ -1,0 +1,16 @@
+name = "AoC2026"
+uuid = "c3716a37-549b-47cc-b07b-2a1d01c374b1"
+version = "0.1.0"
+authors = ["Jakob Nybo Andersen <jnandersen@proton.me>"]
+
+[deps]
+BufferIO = "ff366017-094f-4144-bd70-a828a0d67152"
+MemoryViews = "a791c907-b98b-4e44-8f4d-e4c2362c6b2f"
+OptParse = "1244ff17-1aa7-4121-9347-f4ead108e58f"
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
+
+[compat]
+BufferIO = "0.3.4"
+MemoryViews = "0.5.2"
+OptParse = "0.4.3"
+Printf = "1.11.0"
