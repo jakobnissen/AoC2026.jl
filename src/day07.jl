@@ -1,10 +1,10 @@
 module Day07
 
-import ..AoC2026: ParseError, Day, rtrim
-using MemoryViews: ImmutableMemoryView
+import ..AoC2026: ParseError, Day, ByteView, rtrim
 using BufferIO: line_views
+using SparseArrays: sparse
 
-function solve(data::ImmutableMemoryView{UInt8})
+function solve(data::ByteView)
     parsed = parse(data)
     v = parsed.A \ parsed.b
     (y1, x1) = view(v, parsed.shovel, :)
@@ -26,45 +26,51 @@ const AT_REGEX = r"^(\S+) is at ([0-9]+),([0-9]+)$"
 const RELATIVE_REGEX = r"^(\S+) is ([+-][0-9]+),([+-][0-9]+) from (\S+)$"
 const BETWEEN_REGEX = r"^(\S+) is between (\S+) and (\S+)$"
 
-const SView = StringView{ImmutableMemoryView{UInt8}}
+const SView = StringView{ByteView}
 
-struct InstAt
+# The coordinate `name` is at (y, x)
+struct Coordinate
     name::SView
     y::Int
     x::Int
 end
 
-struct InstRel
+# The coordinate `name` is (y, x) relative to `from`
+struct Relative
     name::SView
     from::SView
     y::Int
     x::Int
 end
 
-struct InstBw
+# The coordinate `name` is in the middle of `a` and `b`
+struct Between
     name::SView
     a::SView
     b::SView
 end
 
-struct Parsed
-    A::Matrix{Int}
-    b::Matrix{Int}
+struct Parsed{M <: AbstractMatrix{<:Real}}
+    # A and b is a set of linear equations
+    A::M
+    b::Matrix{Float64}
     shovel::Int
     x::Int
 end
 
-function deview(s::SubString{StringView{V}})::StringView{V} where {V}
+# Transpose a substring of a stringview into a narrower stringview
+function desub(s::SubString{SView})::SView
     idx = only(parentindices(s))
-    return StringView(view(codeunits(parent(s)), idx))
+    return StringView(codeunits(parent(s))[idx])
 end
 
-function add_name!(d::Dict{SView, Int}, m::RegexMatch{<:StringView}, i::Int)
-    name = deview(something(m.captures[i]))
+function assign_index!(d::Dict{SView, Int}, m::RegexMatch{<:StringView}, i::Int)
+    name = desub(something(m.captures[i]))
     get!(() -> length(d) + 1, d, name)
     return name
 end
 
+# Parse an int from a RegexMatch
 function parseint(m::RegexMatch, index::Int, line_number::Int)
     result = tryparse(Int, something(m.captures[index]))
     if result === nothing
@@ -74,33 +80,38 @@ function parseint(m::RegexMatch, index::Int, line_number::Int)
     return result
 end
 
-function parse(data::ImmutableMemoryView{UInt8})::Parsed
+function parse(data::ByteView)::Parsed
     data = rtrim(data)
+    # Assign each name a contiguous index as the names appear
     index_of_name = Dict{SView, Int}()
-    instructions = Union{InstAt, InstRel, InstBw}[]
+    instructions = Union{Coordinate, Relative, Between}[]
+
+    # Parse each line into data first - we can't put it linear equations
+    # in one pass because we need to assign an index to each name first,
+    # which we do here in the first pass.
     for (line_number, line) in enumerate(line_views(data))
-        s = StringView(line)
+        s = rstrip(StringView(line))
         instruction = if (m = match(AT_REGEX, s); m !== nothing)
-            name = add_name!(index_of_name, m, 1)
-            InstAt(
+            name = assign_index!(index_of_name, m, 1)
+            Coordinate(
                 name,
                 parseint(m, 2, line_number),
                 parseint(m, 3, line_number),
             )
         elseif (m = match(RELATIVE_REGEX, s); m !== nothing)
-            name = add_name!(index_of_name, m, 1)
-            to = add_name!(index_of_name, m, 4)
-            InstRel(
+            name = assign_index!(index_of_name, m, 1)
+            to = assign_index!(index_of_name, m, 4)
+            Relative(
                 name,
                 to,
                 parseint(m, 2, line_number),
                 parseint(m, 3, line_number),
             )
         elseif (m = match(BETWEEN_REGEX, s); m !== nothing)
-            name = add_name!(index_of_name, m, 1)
-            a = add_name!(index_of_name, m, 2)
-            b = add_name!(index_of_name, m, 3)
-            InstBw(name, a, b)
+            name = assign_index!(index_of_name, m, 1)
+            a = assign_index!(index_of_name, m, 2)
+            b = assign_index!(index_of_name, m, 3)
+            Between(name, a, b)
         else
             throw(ParseError(Day(7), "Malformed line on line " * string(line_number)))
         end
@@ -113,26 +124,52 @@ function parse(data::ImmutableMemoryView{UInt8})::Parsed
         end
     end
 
-    A = zeros(Int, length(instructions), length(index_of_name))
-    b = zeros(Int, length(instructions), 2)
+    # Each line is a linear equation:
+    # * A is at (Y,X) -> A - (Y,X) == 0
+    # * A is (Y,X) from B -> A - B - (X,Y) == 0
+    # * A is between B and C -> 2A - B - C == 0
+    # Structure it as matrices A and b, A with the equations
+    # and B with coords
+
+    # Nonzero rows, columns and values used for sparse matrix
+    (R, C, V) = (Int[], Int[], Float64[])
+    b = zeros(Float64, length(instructions), 2)
 
     for (row, inst) in enumerate(instructions)
-        if inst isa InstAt
-            A[row, index_of_name[inst.name]] = 1
+        if inst isa Coordinate
+            push!(R, row)
+            push!(C, index_of_name[inst.name])
+            push!(V, 1.0)
+
             b[row, 1] = inst.y
             b[row, 2] = inst.x
-        elseif inst isa InstRel
-            A[row, index_of_name[inst.name]] = 1
-            A[row, index_of_name[inst.from]] = -1
+        elseif inst isa Relative
+            push!(R, row)
+            push!(C, index_of_name[inst.name])
+            push!(V, 1.0)
+
+            push!(R, row)
+            push!(C, index_of_name[inst.from])
+            push!(V, -1.0)
+
             b[row, 1] = inst.y
             b[row, 2] = inst.x
         else
-            A[row, index_of_name[inst.name]] = -2
-            A[row, index_of_name[inst.a]] = 1
-            A[row, index_of_name[inst.b]] = 1
+            push!(R, row)
+            push!(C, index_of_name[inst.name])
+            push!(V, -2.0)
+
+            push!(R, row)
+            push!(C, index_of_name[inst.a])
+            push!(V, 1.0)
+
+            push!(R, row)
+            push!(C, index_of_name[inst.b])
+            push!(V, 1.0)
         end
     end
 
+    A = sparse(R, C, V, length(instructions), length(index_of_name))
     return Parsed(A, b, index_of_name["SHOVEL"], index_of_name["X"])
 end
 

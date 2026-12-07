@@ -1,7 +1,6 @@
 module Day02
 
-import ..AoC2026: ParseError, Day, as_char, rtrim
-using MemoryViews: ImmutableMemoryView
+import ..AoC2026: ParseError, Day, ByteView, as_char, rtrim
 
 @noinline function invalid_byte(byte::UInt8)
     throw(ParseError(Day(2), "Invalid input byte " * repr(as_char(byte))))
@@ -32,7 +31,7 @@ end
 # As it turns out, you lose out exactly (6 - minimum_distance_from_1): For every color present,
 # you have 1 move that loses a distance of 1. For every missing color, the next move will lose
 # a distance of 1 more. Only at the final color (minimum distance from 1) you no longer lose anything.
-function solve(data::ImmutableMemoryView{UInt8})::Tuple{String, String}
+function solve(data::ByteView)::Tuple{String, String}
     position = 1
     distance = 0
     minimum = 6

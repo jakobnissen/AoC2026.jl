@@ -1,7 +1,6 @@
 module Day06
 
-import ..AoC2026: ParseError, Day, rtrim, @unreachable
-using MemoryViews: ImmutableMemoryView
+import ..AoC2026: ParseError, Day, ByteView, rtrim, @unreachable
 using BufferIO: line_views
 
 # Optimization opportunities:
@@ -10,7 +9,7 @@ using BufferIO: line_views
 # Neighbors could be packed as e.g. NTuple{4, UInt16}
 # Regex allocates; optimize parsing
 
-function solve(data::ImmutableMemoryView{UInt8})::Tuple{String, String}
+function solve(data::ByteView)::Tuple{String, String}
     connections = parsedata(data)
     p1 = part1(connections)
     p2 = part2(connections)
@@ -109,7 +108,7 @@ function part1(connections::Dict{Int, Vector{Int}})
 end
 
 # TODO: Tuple of Int as vals
-function parsedata(data::ImmutableMemoryView{UInt8})
+function parsedata(data::ByteView)
     connections = Dict{Int, Vector{Int}}()
     for (line_number, line) in enumerate(line_views(rtrim(data)))
         line = StringView(line)

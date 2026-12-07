@@ -14,6 +14,8 @@ using OptParse: runparse,
 
 using MemoryViews: ImmutableMemoryView, MemoryView
 
+const ByteView = ImmutableMemoryView{UInt8}
+
 using Printf: @sprintf
 
 using Dates: Dates
@@ -147,7 +149,7 @@ struct Solution
     ns::UInt64
 end
 
-function solve_day(day::Day, data::ImmutableMemoryView{UInt8})::Solution
+function solve_day(day::Day, data::ByteView)::Solution
     start = time_ns()
     day = day.x
     (p1, p2) = if day == 1

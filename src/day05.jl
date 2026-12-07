@@ -1,9 +1,8 @@
 module Day05
 
-import ..AoC2026: ParseError, Day, @unreachable
-using MemoryViews: ImmutableMemoryView
+import ..AoC2026: ParseError, Day, ByteView, @unreachable
 
-function solve(data::ImmutableMemoryView{UInt8})::Tuple{String, String}
+function solve(data::ByteView)::Tuple{String, String}
     ops = top_parse(StringView(data))
     last_round = BitSet([0])
     all_rounds = BitSet([0])

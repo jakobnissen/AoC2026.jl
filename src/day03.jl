@@ -1,12 +1,11 @@
 module Day03
 
-import ..AoC2026: ParseError, Day, as_char, rtrim
-using MemoryViews: ImmutableMemoryView
+import ..AoC2026: ParseError, Day, ByteView, as_char, rtrim
 using BufferIO: line_views
 
 hastree(bitmap, i, j) = get(bitmap, CartesianIndex(i, j), false)
 
-function solve(data::ImmutableMemoryView{UInt8})::Tuple{String, String}
+function solve(data::ByteView)::Tuple{String, String}
     n_right = n_rotated = 0
     (bitmap, positions) = parse(data)
     for i in 1:(length(positions) - 1)
@@ -41,7 +40,7 @@ end
     throw(ParseError(Day(3), msg))
 end
 
-function parse(data::ImmutableMemoryView{UInt8})
+function parse(data::ByteView)
     data = rtrim(data)
     n_lines = count(==(0x0a), data) + 1
     per_line = div(length(data), n_lines)

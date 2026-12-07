@@ -1,6 +1,6 @@
 module Day04
 
-import ..AoC2026: ParseError, Day, as_char, rtrim
+import ..AoC2026: ParseError, Day, ByteView, as_char, rtrim
 using MemoryViews: ImmutableMemoryView
 using BufferIO: line_views
 
@@ -28,7 +28,7 @@ end
     )
 end
 
-function check_line(line_number::Int, line::ImmutableMemoryView{UInt8})
+function check_line(line_number::Int, line::ByteView)
     isempty(line) && throw_empty(line_number)
     for (col, byte) in enumerate(line)
         is_byte_ok(byte) || throw_byte(line_number, col, byte)
@@ -36,16 +36,16 @@ function check_line(line_number::Int, line::ImmutableMemoryView{UInt8})
     return
 end
 
-function solve(data::ImmutableMemoryView{UInt8})::Tuple{String, String}
+function solve(data::ByteView)::Tuple{String, String}
     (big_line, lines) = parse(data)
     p1 = sum(cost, lines)
     p2 = cost(ImmutableMemoryView(big_line))
     return (string(p1), string(p2))
 end
 
-function parse(data::ImmutableMemoryView{UInt8})
+function parse(data::ByteView)
     data = rtrim(data)
-    vs = ImmutableMemoryView{UInt8}[]
+    vs = ByteView[]
     big_line = UInt8[]
     for (line_number, line) in enumerate(line_views(data))
         line = codeunits(rstrip(StringView(line)))
@@ -56,7 +56,7 @@ function parse(data::ImmutableMemoryView{UInt8})
     return (big_line, vs)
 end
 
-function cost(data::ImmutableMemoryView{UInt8})
+function cost(data::ByteView)
     return @label cycle for cycle_length in 1:length(data)
         for start in 1:cycle_length
             v = view(data, start:cycle_length:length(data))
