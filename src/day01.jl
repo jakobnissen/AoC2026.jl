@@ -2,6 +2,7 @@ module Day01
 
 using MemoryViews: ImmutableMemoryView
 using BufferIO: line_views
+import ..AoC2026: ParseError, Day
 
 function solve(data::ImmutableMemoryView{UInt8})::Tuple{String, String}
     counts = Dict{Int, Int}()
@@ -10,6 +11,9 @@ function solve(data::ImmutableMemoryView{UInt8})::Tuple{String, String}
         isempty(s) && continue
         n = parse(UInt, s)
         counts[n] = get(counts, n, 0) + 1
+    end
+    if length(counts) < 3
+        throw(ParseError(Day(1), "Less than 3 distinct elements"))
     end
     v = sort!(collect(counts); by = last)
     L = length(counts)
