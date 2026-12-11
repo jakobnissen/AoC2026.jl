@@ -1,7 +1,6 @@
 module Day03
 
-import ..AoC2026: ParseError, Day, ByteView, as_char, rtrim
-using BufferIO: line_views
+import ..AoC2026: parse_error, ByteView, as_char, rtrim, numbered_lines
 
 hastree(bitmap, i, j) = get(bitmap, CartesianIndex(i, j), false)
 
@@ -34,21 +33,23 @@ function solve(data::ByteView)::Tuple{String, String}
     return (string(n_right), string(n_right + n_rotated))
 end
 
+# Separate function so `repr` and `as_char` stay out of the hot loop
 @noinline function bad_byte(line::Integer, col::Integer, byte::UInt8)
-    msg = "Invalid byte on line $(line), col $(col): " *
-        "Expected '.' or '#', got '$(repr(as_char(byte)))'"
-    throw(ParseError(Day(3), msg))
+    return parse_error(
+        "Invalid byte on line ", line, ", col ", col,
+        ": Expected '.' or '#', got ", repr(as_char(byte))
+    )
 end
 
 function parse(data::ByteView)
-    data = rtrim(data)
-    n_lines = count(==(0x0a), data) + 1
-    per_line = div(length(data), n_lines)
+    lines = numbered_lines(data)
+    n_lines = count(==(0x0a), rtrim(data)) + 1
+    first_line = iterate(lines)
+    per_line = first_line === nothing ? 0 : length(last(first(first_line)))
     bitmap = falses(n_lines, per_line)
     positions = CartesianIndex{2}[]
-    for (line_number, line) in enumerate(line_views(data))
-        # TODO: Handle whitespace per line?
-        length(line) == per_line || throw(ParseError(Day(3), "Differing line lengths"))
+    for (line_number, line) in lines
+        length(line) == per_line || parse_error("Differing line lengths at line ", line_number)
         for (col, byte) in enumerate(line)
             if byte == UInt8('#')
                 push!(positions, CartesianIndex(line_number, col))

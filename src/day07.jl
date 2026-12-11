@@ -1,12 +1,18 @@
 module Day07
 
-import ..AoC2026: ParseError, Day, ByteView, rtrim
-using BufferIO: line_views
+import ..AoC2026: parse_error, no_solution, ByteView, numbered_lines, SView, capture
 using SparseArrays: sparse
+using LinearAlgebra: LinearAlgebra, \
 
 function solve(data::ByteView)
     parsed = parse(data)
-    v = parsed.A \ parsed.b
+    local v
+    try
+        v = parsed.A \ parsed.b
+    catch e
+        e isa LinearAlgebra.SingularException || rethrow()
+        no_solution("Coordinate directions leave no solution")
+    end
     (y1, x1) = view(v, parsed.shovel, :)
     p1 = string(toint(y1)) * ',' * string(toint(x1))
     (y2, x2) = view(v, parsed.x, :)
@@ -16,17 +22,13 @@ end
 
 function toint(f::Float64)
     int = Base.round(Int, f)
-    if !isapprox(f, int; atol = 1.0e-6)
-        throw(ParseError(Day(7), "Could not reach integer solution"))
-    end
+    isapprox(f, int; atol = 1.0e-6) || no_solution("Could not reach integer solution")
     return int
 end
 
 const AT_REGEX = r"^(\S+) is at ([0-9]+),([0-9]+)$"
 const RELATIVE_REGEX = r"^(\S+) is ([+-][0-9]+),([+-][0-9]+) from (\S+)$"
 const BETWEEN_REGEX = r"^(\S+) is between (\S+) and (\S+)$"
-
-const SView = StringView{ByteView}
 
 # The coordinate `name` is at (y, x)
 struct Coordinate
@@ -58,30 +60,12 @@ struct Parsed{M <: AbstractMatrix{<:Real}}
     x::Int
 end
 
-# Transpose a substring of a stringview into a narrower stringview
-function desub(s::SubString{SView})::SView
-    idx = only(parentindices(s))
-    return StringView(codeunits(parent(s))[idx])
-end
-
-function assign_index!(d::Dict{SView, Int}, m::RegexMatch{<:StringView}, i::Int)
-    name = desub(something(m.captures[i]))
+function assign_index!(d::Dict{SView, Int}, name::SView)
     get!(() -> length(d) + 1, d, name)
     return name
 end
 
-# Parse an int from a RegexMatch
-function parseint(m::RegexMatch, index::Int, line_number::Int)
-    result = tryparse(Int, something(m.captures[index]))
-    if result === nothing
-        msg = "Cannot parse integer at line " * string(line_number)
-        throw(ParseError(Day(7), msg))
-    end
-    return result
-end
-
 function parse(data::ByteView)::Parsed
-    data = rtrim(data)
     # Assign each name a contiguous index as the names appear
     index_of_name = Dict{SView, Int}()
     instructions = Union{Coordinate, Relative, Between}[]
@@ -89,39 +73,37 @@ function parse(data::ByteView)::Parsed
     # Parse each line into data first - we can't put it linear equations
     # in one pass because we need to assign an index to each name first,
     # which we do here in the first pass.
-    for (line_number, line) in enumerate(line_views(data))
-        s = rstrip(StringView(line))
+    for (line_number, line) in numbered_lines(data)
+        s = StringView(line)
         instruction = if (m = match(AT_REGEX, s); m !== nothing)
-            name = assign_index!(index_of_name, m, 1)
+            name = assign_index!(index_of_name, capture(m, 1))
             Coordinate(
                 name,
-                parseint(m, 2, line_number),
-                parseint(m, 3, line_number),
+                capture(Int, m, 2, line_number),
+                capture(Int, m, 3, line_number),
             )
         elseif (m = match(RELATIVE_REGEX, s); m !== nothing)
-            name = assign_index!(index_of_name, m, 1)
-            to = assign_index!(index_of_name, m, 4)
+            name = assign_index!(index_of_name, capture(m, 1))
+            to = assign_index!(index_of_name, capture(m, 4))
             Relative(
                 name,
                 to,
-                parseint(m, 2, line_number),
-                parseint(m, 3, line_number),
+                capture(Int, m, 2, line_number),
+                capture(Int, m, 3, line_number),
             )
         elseif (m = match(BETWEEN_REGEX, s); m !== nothing)
-            name = assign_index!(index_of_name, m, 1)
-            a = assign_index!(index_of_name, m, 2)
-            b = assign_index!(index_of_name, m, 3)
+            name = assign_index!(index_of_name, capture(m, 1))
+            a = assign_index!(index_of_name, capture(m, 2))
+            b = assign_index!(index_of_name, capture(m, 3))
             Between(name, a, b)
         else
-            throw(ParseError(Day(7), "Malformed line on line " * string(line_number)))
+            parse_error("Malformed line on line ", line_number)
         end
         push!(instructions, instruction)
     end
 
     for name in ["SHOVEL", "X"]
-        if !haskey(index_of_name, name)
-            throw(ParseError(Day(7), "point " * name * "not found"))
-        end
+        haskey(index_of_name, name) || parse_error("Point ", name, " not found")
     end
 
     # Each line is a linear equation:

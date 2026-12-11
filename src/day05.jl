@@ -1,6 +1,6 @@
 module Day05
 
-import ..AoC2026: ParseError, Day, ByteView, @unreachable
+import ..AoC2026: parse_error, ByteView, @unreachable
 
 function solve(data::ByteView)::Tuple{String, String}
     ops = top_parse(StringView(data))
@@ -44,13 +44,16 @@ function top_parse(data::AbstractString)
         elseif (m = match(r"^\[[0-9]\]$", field); m !== nothing)
             Operation(APPEND, cus[2] - 0x30, 0)
         elseif (m = match(r"^\[/[0-9]\]$", field); m !== nothing)
+            if cus[3] == 0x30
+                parse_error("[/0] as part of input: Cannot divide by zero")
+            end
             Operation(DIV, cus[3] - 0x30, 0)
         elseif (m = match(r"^\[\*[0-9]\]$", field); m !== nothing)
             Operation(MUL, cus[3] - 0x30, 0)
         elseif (m = match(r"^\[[0-9]\->[0-9]\]$", field); m !== nothing)
             Operation(REPLACE, cus[2] - 0x30, cus[5] - 0x30)
         else
-            throw(ParseError(Day(5), "Failure to parse field: " * repr(field)))
+            parse_error("Failure to parse field: ", repr(field))
         end
     end
 end

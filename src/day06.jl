@@ -1,7 +1,6 @@
 module Day06
 
-import ..AoC2026: ParseError, Day, ByteView, rtrim, @unreachable
-using BufferIO: line_views
+import ..AoC2026: parse_error, no_solution, ByteView, numbered_lines, capture, @unreachable
 
 # Optimization opportunities:
 # Translate node names to contiguous ones, then operate on Vector, not Dict.
@@ -89,7 +88,7 @@ function part2(connections::Dict{Int, Vector{Int}})
         translation = (47, 30) .- cc1
         return c2026 .+ translation
     end
-    return @unreachable
+    return no_solution("No rotation matches known coordinates")
 end
 
 function part1(connections::Dict{Int, Vector{Int}})
@@ -98,7 +97,7 @@ function part1(connections::Dict{Int, Vector{Int}})
     next = BitSet()
     while true
         union!(next, i for t in this_layer for i in connections[t] if i in remaining)
-        isempty(next) && error() # TODO
+        isempty(next) && no_solution("Graph has no single innermost node")
         length(next) == 1 && return first(next)
         setdiff!(remaining, next)
         (next, this_layer) = (this_layer, next)
@@ -107,19 +106,23 @@ function part1(connections::Dict{Int, Vector{Int}})
     return
 end
 
-# TODO: Tuple of Int as vals
 function parsedata(data::ByteView)
     connections = Dict{Int, Vector{Int}}()
-    for (line_number, line) in enumerate(line_views(rtrim(data)))
+    for (line_number, line) in numbered_lines(data)
         line = StringView(line)
         m = match(r"^([0-9]+)-([0-9]+(?:,[0-9]+)*)$", line)
-        isnothing(m) && throw(ParseError(Day(6), "Invalid line: " * repr(line)))
-        a = parse(Int, m.captures[1])
-        for i in split(m.captures[2], ',')
-            b = parse(Int, i)
+        isnothing(m) && parse_error("Invalid line ", line_number, ": ", repr(line))
+        a = capture(Int, m, 1, line_number)
+        for i in split(capture(m, 2), ',')
+            b = @something tryparse(Int, i) parse_error(
+                "Cannot parse integer ", repr(i), " on line ", line_number
+            )
             push!(get!(valtype(connections), connections, a), b)
             push!(get!(valtype(connections), connections, b), a)
         end
+    end
+    for i in [1, 2, 3, 2026]
+        haskey(connections, i) || parse_error("Missing required node ", string(i))
     end
     return connections
 end

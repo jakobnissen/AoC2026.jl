@@ -14,6 +14,8 @@ using OptParse: runparse,
 
 using MemoryViews: ImmutableMemoryView, MemoryView
 
+using BufferIO: line_views
+
 const ByteView = ImmutableMemoryView{UInt8}
 
 using Printf: @sprintf
@@ -30,6 +32,16 @@ println(args...) = print(args..., '\n')
 
 eprint(arg, args...) = Base.print(Core.stderr, arg, args...)
 eprintln(args...) = eprint(args..., '\n')
+
+@noinline function throw_unreachable(file::String, line::Int)
+    msg = "Unreachable reached at " * file * ':' * string(line) *
+        ".\nThis indicates a bug in AoC2026. Please file an issue with this message."
+    throw(AoCError(msg))
+end
+
+macro unreachable()
+    return :($(throw_unreachable)($(string(__source__.file)), $(__source__.line)))
+end
 
 
 struct Day
@@ -55,25 +67,65 @@ as_char(byte::UInt8) = reinterpret(Char, UInt32(byte) << 24)
 
 rtrim(v::MemoryView{UInt8}) = codeunits(rstrip(StringView(v)))
 
-abstract type AbstractAoCError <: Exception end
+numbered_lines(data::ByteView) = enumerate(Iterators.map(rtrim, line_views(rtrim(data))))
 
-struct AoCError <: AbstractAoCError
+const SView = StringView{ByteView}
+
+function desub(s::SubString{SView})::SView
+    idx = only(parentindices(s))
+    return StringView(codeunits(parent(s))[idx])
+end
+
+function capture(m::RegexMatch{SView}, i::Int)::SView
+    return desub(@something m.captures[i] @unreachable)
+end
+
+function capture(::Type{T}, m::RegexMatch{SView}, i::Int, line_number::Int)::T where {T <: Integer}
+    s = capture(m, i)
+    return @something tryparse(T, s) parse_error(
+        "Cannot parse integer ", repr(s), " on line ", line_number
+    )
+end
+
+# main catches and prints these exceptions. Days throw DayError, which
+# are caught and turned into AoCError. This keeps error handling simple in main
+struct AoCError <: Exception
     msg::String
 end
 
-struct ParseError <: AbstractAoCError
-    day::Day
+@enum DayErrorKind::UInt8 begin
+    # The input is malformed
+    PARSE_ERROR
+    # The input parsed, but no solution exists for it
+    NO_SOLUTION
+end
+
+# Thrown by individual days. The caller knows what day it is an will turn it
+# into an AoCError with a prefix like "Error on day 2: <message>"
+struct DayError <: Exception
+    kind::DayErrorKind
     msg::String
 end
 
-@noinline function throw_unreachable(file::String, line::Int)
-    msg = "Unreachable reached at " * file * ':' * string(line) *
-        ".\nThis indicates a bug in AoC2026. Please file an issue with this message."
-    throw(AoCError(msg))
+# These are `@noinline` so the message is built out of line, keeping it out of
+# the caller's code, which may be a hot loop.
+
+@noinline parse_error(args::Vararg{Any, N}) where {N} = throw(DayError(PARSE_ERROR, string(args...)))
+
+@noinline no_solution(args::Vararg{Any, N}) where {N} = throw(DayError(NO_SOLUTION, string(args...)))
+
+function describe(kind::DayErrorKind)::String
+    return if kind == PARSE_ERROR
+        "Invalid input"
+    elseif kind == NO_SOLUTION
+        "No solution"
+    else
+        @unreachable
+    end
 end
 
-macro unreachable()
-    return :($(throw_unreachable)($(string(__source__.file)), $(__source__.line)))
+function AoCError(day::Day, e::DayError)
+    return AoCError(describe(e.kind) * " for " * string(day) * ":\n" * e.msg)
 end
 
 function Base.showerror(io::IO, e::AoCError)
@@ -81,11 +133,10 @@ function Base.showerror(io::IO, e::AoCError)
     return nothing
 end
 
-function Base.showerror(io::IO, e::ParseError)
-    Base.print(io, "Error when parsing input for day ", string(e.day.x), ":\n", e.msg)
+function Base.showerror(io::IO, e::DayError)
+    Base.print(io, describe(e.kind), ":\n", e.msg)
     return nothing
 end
-
 
 const IS_IMPLEMENTED = (
     true,  # Day  1
@@ -94,11 +145,11 @@ const IS_IMPLEMENTED = (
     true,  # Day  4
     true,  # Day  5
     true,  # Day  6
-    true, # Day  7
-    false, # Day  8
+    true,  # Day  7
+    true,  # Day  8
     false, # Day  9
     false, # Day 10
-    false, # Day 11
+    true,  # Day 11
     false, # Day 12
 )
 
@@ -151,24 +202,33 @@ end
 
 function solve_day(day::Day, data::ByteView)::Solution
     start = time_ns()
-    day = day.x
-    (p1, p2) = if day == 1
-        Day01.solve(data)
-    elseif day == 2
-        Day02.solve(data)
-    elseif day == 3
-        Day03.solve(data)
-    elseif day == 4
-        Day04.solve(data)
-    elseif day == 5
-        Day05.solve(data)
-    elseif day == 6
-        Day06.solve(data)
-    elseif day == 7
-        Day07.solve(data)
-    else
-        # We already either errored on unsolved days, or filtered them away
-        @unreachable
+    n = day.x
+    (p1, p2) = try
+        if n == 1
+            Day01.solve(data)
+        elseif n == 2
+            Day02.solve(data)
+        elseif n == 3
+            Day03.solve(data)
+        elseif n == 4
+            Day04.solve(data)
+        elseif n == 5
+            Day05.solve(data)
+        elseif n == 6
+            Day06.solve(data)
+        elseif n == 7
+            Day07.solve(data)
+        elseif n == 8
+            Day08.solve(data)
+        elseif n == 11
+            Day11.solve(data)
+        else
+            # We already either errored on unsolved days, or filtered them away
+            @unreachable
+        end
+    catch e
+        e isa DayError && throw(AoCError(day, e))
+        rethrow()
     end
     elapsed = time_ns() - start
     return Solution(p1, p2, elapsed)
@@ -240,15 +300,10 @@ function @main(ARGS)
             main(DownloadOptions(raw))
         end
     catch e
-        # Branch on concrete types so the compiler (and juliac's trim verifier)
-        # can statically resolve each `showerror` call.
-        if e isa AoCError
-            showerror(Core.stderr, e)
-        elseif e isa ParseError
-            showerror(Core.stderr, e)
-        else
-            rethrow()
-        end
+        # Only catch the single concrete type `AoCError`, so the compiler
+        # (and juliac's trim verifier) can statically resolve `showerror`.
+        e isa AoCError || rethrow()
+        showerror(Core.stderr, e)
         eprintln()
         return 1
     end
@@ -256,9 +311,9 @@ function @main(ARGS)
 end
 
 function main(options::SolveOptions)
-    data = fetch_data(options.data, options.days)
+    all_data = fetch_data(options.data, options.days)
     solutions = Union{Solution, Nothing}[]
-    for (day, maybe_data) in zip(options.days.days, data)
+    for (day, maybe_data) in zip(options.days.days, all_data)
         data = @something maybe_data begin
             push!(solutions, nothing)
             continue
@@ -351,7 +406,7 @@ function download_day_data(session_key::String, day::Day)::Vector{UInt8}
     else
         ""
     end
-    throw(AoCError("HTTP $(response.status) when downloading $(day).$(hint)\nServer said:$(body)"))
+    throw(AoCError("HTTP $(response.status) when downloading $(day).$(hint)\nServer said: $(body)"))
 end
 
 include("day01.jl")
@@ -361,5 +416,9 @@ include("day04.jl")
 include("day05.jl")
 include("day06.jl")
 include("day07.jl")
+include("day08.jl")
+
+
+include("day11.jl")
 
 end # module AoC2026

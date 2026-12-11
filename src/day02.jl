@@ -1,15 +1,14 @@
 module Day02
 
-import ..AoC2026: ParseError, Day, ByteView, as_char, rtrim
+import ..AoC2026: parse_error, ByteView, as_char, rtrim
 
-@noinline function invalid_byte(byte::UInt8)
-    throw(ParseError(Day(2), "Invalid input byte " * repr(as_char(byte))))
-end
+# Separate function so `repr` and `as_char` stay out of the hot loop
+@noinline invalid_byte(byte::UInt8) = parse_error("Invalid input byte ", repr(as_char(byte)))
 
 const LUT = let
     v = zeros(UInt8, 32)
     for (i, b) in enumerate(b"roygbv")
-        v[b - UInt8('a')] = i
+        v[b - UInt8('b') + 1] = i
     end
     Tuple(v)
 end

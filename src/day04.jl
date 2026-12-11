@@ -1,8 +1,7 @@
 module Day04
 
-import ..AoC2026: ParseError, Day, ByteView, as_char, rtrim
+import ..AoC2026: parse_error, ByteView, as_char, numbered_lines
 using MemoryViews: ImmutableMemoryView
-using BufferIO: line_views
 
 const LUT = let
     u = UInt64(0)
@@ -15,21 +14,13 @@ end
 
 is_byte_ok(byte::UInt8) = isodd(LUT >>> (byte - UInt8('?')))
 
-@noinline function throw_empty(line_number::Integer)
-    throw(ParseError(Day(4), "Empty line at line $(line_number)"))
-end
-
+# Separate function so `repr` and `as_char` stay out of the hot loop
 @noinline function throw_byte(line_number::Integer, col::Integer, byte::UInt8)
-    throw(
-        ParseError(
-            Day(4), "Bad byte at line $(line_number), col $(col): " *
-                "$(repr(as_char(byte)))"
-        )
-    )
+    return parse_error("Bad byte at line ", line_number, ", col ", col, ": ", repr(as_char(byte)))
 end
 
 function check_line(line_number::Int, line::ByteView)
-    isempty(line) && throw_empty(line_number)
+    isempty(line) && parse_error("Empty line at line ", line_number)
     for (col, byte) in enumerate(line)
         is_byte_ok(byte) || throw_byte(line_number, col, byte)
     end
@@ -44,15 +35,14 @@ function solve(data::ByteView)::Tuple{String, String}
 end
 
 function parse(data::ByteView)
-    data = rtrim(data)
     vs = ByteView[]
     big_line = UInt8[]
-    for (line_number, line) in enumerate(line_views(data))
-        line = codeunits(rstrip(StringView(line)))
+    for (line_number, line) in numbered_lines(data)
         check_line(line_number, line)
         push!(vs, line)
         append!(big_line, line)
     end
+    isempty(vs) && parse_error("Empty input")
     return (big_line, vs)
 end
 
