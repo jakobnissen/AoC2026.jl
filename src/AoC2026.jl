@@ -69,6 +69,21 @@ rtrim(v::MemoryView{UInt8}) = codeunits(rstrip(StringView(v)))
 
 numbered_lines(data::ByteView) = enumerate(Iterators.map(rtrim, line_views(rtrim(data))))
 
+function split_blocks(data::ByteView)::Vector{Tuple{Int, ByteView}}
+    v = Tuple{Int, ByteView}[]
+    line_index = 1
+    block_start = 1
+    for m in eachmatch(r"\r?\n\s*\r?\n", StringView(data))
+        block = data[block_start:(m.offset - 1)]
+        push!(v, (line_index, block))
+        line_index += count(==(UInt8('\n')), block)
+        line_index += count(==(UInt8('\n')), m.match)
+        block_start = m.offset + ncodeunits(m.match)
+    end
+    block_start <= length(data) && push!(v, (line_index, data[block_start:end]))
+    return v
+end
+
 const SView = StringView{ByteView}
 
 function desub(s::SubString{SView})::SView
@@ -148,7 +163,7 @@ const IS_IMPLEMENTED = (
     true,  # Day  7
     true,  # Day  8
     false, # Day  9
-    false, # Day 10
+    true, # Day 10
     true,  # Day 11
     false, # Day 12
 )
@@ -220,6 +235,8 @@ function solve_day(day::Day, data::ByteView)::Solution
             Day07.solve(data)
         elseif n == 8
             Day08.solve(data)
+        elseif n == 10
+            Day10.solve(data)
         elseif n == 11
             Day11.solve(data)
         else
@@ -418,7 +435,7 @@ include("day06.jl")
 include("day07.jl")
 include("day08.jl")
 
-
+include("day10.jl")
 include("day11.jl")
 
 end # module AoC2026
